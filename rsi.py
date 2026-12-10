@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""RSI 统一面板。
+
+用法（在本机运行，只用标准库）：
+  python rsi.py                 在 http://127.0.0.1:8787 打开面板，数据实时读取
+  python rsi.py --export 面板.html   导出一份离线快照
+数据只在本机读取，不上传；仓库里只有代码。
+"""
+import argparse, json, os, sys, webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from rsi.collect import collect  # noqa: E402
+
+
+def load_config():
+    cfg = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
+    local = HERE / "config.local.json"
+    if local.exists():
+        cfg.update(json.loads(local.read_text(encoding="utf-8")))
+    cfg["root"] = os.environ.get("RSI_ROOT", cfg["root"])
+    return cfg
+
+
+def state(cfg):
+    return collect(cfg["root"], systems=set(cfg.get("systems", [])))
+
+
+def page():
+    return (HERE / "web" / "index.html").read_text(encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="RSI 统一面板")
+    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--export", metavar="文件")
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    cfg = load_config()
+
+    if a.export:
+        data = json.dumps(state(cfg), ensure_ascii=False)
+        html = page().replace("/*__RSI_DATA__*/null", data)
+        Path(a.export).write_text(html, encoding="utf-8")
+        print("已导出：", a.export)
+        return
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/api/state"):
+                body = json.dumps(state(cfg), ensure_ascii=False).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+            elif self.path in ("/", "/index.html"):
+                body, ctype = page().encode("utf-8"), "text/html; charset=utf-8"
+            else:
+                self.send_error(404); return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)  # 只监听本机
+    url = f"http://127.0.0.1:{a.port}"
+    print("RSI 面板：", url, "（Ctrl+C 退出）")
+    if not a.no_browser:
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

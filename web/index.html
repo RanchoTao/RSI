@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI · Rancho System I</title>
+<style>
+  :root {
+    --bg: #17181b; --panel: #1f2125; --line: #2c2f35; --text: #e7e8ea; --dim: #8d929b;
+    --ok: #4fbf8a; --warn: #e0a84a; --bad: #e0605a; --accent: #7aa7ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 20px 28px 8px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .5px; }
+  h1 small { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  .time { color: var(--dim); margin-left: auto; font-size: 12px; }
+  main { padding: 8px 28px 40px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 8px 0 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--dim); font-size: 12px; }
+  .stat.hot b { color: var(--warn); }
+  h2 { font-size: 15px; margin: 26px 0 10px; color: var(--dim); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card.stuck { border-color: #5a2f2d; }
+  .top { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .正常 { background: var(--ok); } .有风险 { background: var(--warn); } .卡住 { background: var(--bad); } .未知 { background: var(--dim); }
+  .name { font-weight: 600; }
+  .tag { margin-left: auto; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+  .stage { color: #c9ccd1; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
+  .meta .me { color: var(--warn); }
+  .meta .due-soon { color: var(--bad); }
+  ol { margin: 0; padding-left: 18px; font-size: 13px; }
+  ol li span { color: var(--dim); }
+  a { color: var(--accent); text-decoration: none; }
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 16px; }
+  .list div { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .list div:last-child { border-bottom: 0; }
+  .empty { color: var(--dim); }
+  .err { color: var(--bad); padding: 40px 28px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RSI<small>Rancho System I</small></h1>
+  <span class="time" id="time"></span>
+</header>
+<main id="app"><p class="empty">读取中……</p></main>
+<script>
+const EMBEDDED = /*__RSI_DATA__*/null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = d => d == null ? "未知" : d < 1 ? "今天" : `${Math.floor(d)} 天前`;
+
+function card(i) {
+  const due = i.剩余天数 == null ? "" :
+    `<span class="${i.剩余天数 <= 7 ? "due-soon" : ""}">截止 ${esc(i.截止)}（${i.剩余天数} 天）</span>`;
+  const steps = (i.下一步 || []).map(s =>
+    `<li>${esc(s.做什么)} <span>· ${esc(s.谁做)}</span></li>`).join("");
+  const panel = i.面板 ? `<a href="${esc(i.面板)}" target="_blank" rel="noopener">打开面板 →</a>` : "";
+  return `<div class="card ${i.健康 === "卡住" ? "stuck" : ""}">
+    <div class="top"><span class="dot ${esc(i.健康)}"></span><span class="name">${esc(i.名称)}</span><span class="tag">${esc(i.主线)}</span></div>
+    <div class="stage">${esc(i.阶段)}</div>
+    ${steps ? `<ol>${steps}</ol>` : ""}
+    <div class="meta">
+      ${i.卡在 ? `<span class="${i.卡在 === "本人" ? "me" : ""}">卡在：${esc(i.卡在)}</span>` : ""}
+      ${due}
+      <span>更新：${ago(i.距上次更新天数)}${i.更新者 ? " · " + esc(i.更新者) : ""}</span>
+      ${panel}
+    </div>
+  </div>`;
+}
+
+function render(d) {
+  const t = d.合计;
+  document.getElementById("time").textContent = "数据生成于 " + d.生成时间.replace("T", " ");
+  const stat = (n, label, hot) => `<div class="stat ${hot && n ? "hot" : ""}"><b>${n}</b><span>${label}</span></div>`;
+  const sys = d.事项.filter(i => i.类别 === "系统"), other = d.事项.filter(i => i.类别 !== "系统");
+  const pending = d.待决策.length
+    ? d.待决策.map(p => `<div>${esc(p)}</div>`).join("") : `<div class="empty">没有，系统不在等你。</div>`;
+  const inbox = d.收件箱.length ? `<h2>收件箱</h2><div class="list">${d.收件箱.map(b => `<div>${esc(b.系统)}：${b.未决} 条未合并</div>`).join("")}</div>` : "";
+  const miss = d.缺状态文件.length ? `<h2>缺状态文件</h2><div class="list">${d.缺状态文件.map(m => `<div>${esc(m.名称)}</div>`).join("")}</div>` : "";
+  document.getElementById("app").innerHTML = `
+    <div class="stats">
+      ${stat(t.待决策, "待你拍板", true)}${stat(t.卡在本人, "卡在你身上", true)}${stat(t.卡住, "卡住", true)}
+      ${stat(t.待批准对外动作, "待批准对外动作", true)}${stat(t.系统, "系统")}${stat(t.事项, "事项")}
+      ${stat(t.显卡小时, "本周显卡小时")}${stat(t.接口费用元, "本周接口费用（元）")}
+    </div>
+    <h2>待你拍板</h2><div class="list">${pending}</div>
+    <h2>系统</h2><div class="grid">${sys.map(card).join("") || '<p class="empty">无</p>'}</div>
+    <h2>事项</h2><div class="grid">${other.map(card).join("") || '<p class="empty">无</p>'}</div>
+    ${inbox}${miss}`;
+}
+
+async function load() {
+  if (EMBEDDED) return render(EMBEDDED);
+  try {
+    const r = await fetch("/api/state", {cache: "no-store"});
+    render(await r.json());
+  } catch (e) {
+    document.getElementById("app").outerHTML = `<p class="err">读取失败：${esc(e.message)}。请用 python rsi.py 启动。</p>`;
+  }
+}
+load();
+if (!EMBEDDED) setInterval(load, 60000);
+</script>
+</body>
+</html>

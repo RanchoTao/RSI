@@ -1,0 +1,4 @@
+config.local.json
+*.snapshot.html
+面板*.html
+__pycache__/
