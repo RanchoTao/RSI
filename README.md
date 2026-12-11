@@ -5,11 +5,20 @@ RanchoSystem 的统一面板。所有系统和事项在一个页面里看：谁�
 ## 用法
 
 ```
-python rsi.py                      # 打开 http://127.0.0.1:8787，每分钟自动刷新
-python rsi.py --export 面板.html    # 导出离线快照
+pip install pywebview               # 一次即可，桌面窗口需要它
+python rsi.py                       # 打开桌面窗口，每分钟自动刷新
+python rsi.py --browser             # 改用浏览器打开
+python rsi.py --export 面板.html     # 导出离线快照
 ```
 
-只用 Python 标准库，不需要安装任何依赖。只监听本机地址。
+打包成桌面程序（Windows，在 PowerShell 里逐行运行）：
+
+```
+pip install pywebview pyinstaller
+pyinstaller --onefile --windowed --name RSI --add-data "web;web" --add-data "config.json;." rsi.py
+```
+
+生成的 `dist\RSI.exe` 双击即开，没有命令行窗口。只监听本机地址。
 
 ## 数据从哪来
 

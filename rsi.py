@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """RSI 统一面板。
 
-用法（在本机运行，只用标准库）：
-  python rsi.py                 在 http://127.0.0.1:8787 打开面板，数据实时读取
+用法（在本机运行）：
+  python rsi.py                 打开桌面窗口（需要 pywebview；没有就退回浏览器）
+  python rsi.py --browser       在浏览器里打开
   python rsi.py --export 面板.html   导出一份离线快照
 数据只在本机读取，不上传；仓库里只有代码。
 """
-import argparse, json, os, sys, webbrowser
+import argparse, json, os, sys, threading, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -37,9 +38,9 @@ def page():
 
 def main():
     ap = argparse.ArgumentParser(description="RSI 统一面板")
-    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--port", type=int, default=0, help="默认自动选空闲端口")
     ap.add_argument("--export", metavar="文件")
-    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--browser", action="store_true", help="用浏览器打开，不开桌面窗口")
     a = ap.parse_args()
     cfg = load_config()
 
@@ -69,10 +70,25 @@ def main():
             pass
 
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)  # 只监听本机
-    url = f"http://127.0.0.1:{a.port}"
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    webview = None
+    if not a.browser:
+        try:
+            import webview  # pywebview：用系统自带的网页内核开一个原生窗口
+        except ImportError:
+            webview = None
+
+    if webview:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        webview.create_window("RSI · Rancho System I", url, width=1320, height=880,
+                              min_size=(720, 520), background_color="#17181b")
+        webview.start()          # 关闭窗口即退出
+        srv.shutdown()
+        return
+
     print("RSI 面板：", url, "（Ctrl+C 退出）")
-    if not a.no_browser:
-        webbrowser.open(url)
+    webbrowser.open(url)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
