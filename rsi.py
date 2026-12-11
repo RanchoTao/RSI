@@ -11,13 +11,16 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# 打包成可执行文件时：网页和默认配置在包内，本地配置放在可执行文件旁边
+BUNDLE = Path(getattr(sys, "_MEIPASS", HERE))
+APPDIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else HERE
 sys.path.insert(0, str(HERE))
 from rsi.collect import collect  # noqa: E402
 
 
 def load_config():
-    cfg = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
-    local = HERE / "config.local.json"
+    cfg = json.loads((BUNDLE / "config.json").read_text(encoding="utf-8"))
+    local = APPDIR / "config.local.json"
     if local.exists():
         cfg.update(json.loads(local.read_text(encoding="utf-8")))
     cfg["root"] = os.environ.get("RSI_ROOT", cfg["root"])
@@ -29,7 +32,7 @@ def state(cfg):
 
 
 def page():
-    return (HERE / "web" / "index.html").read_text(encoding="utf-8")
+    return (BUNDLE / "web" / "index.html").read_text(encoding="utf-8")
 
 
 def main():
