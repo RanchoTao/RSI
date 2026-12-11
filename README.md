@@ -15,7 +15,7 @@ python rsi.py --export 面板.html     # 导出离线快照
 
 ```
 pip install pywebview pyinstaller
-pyinstaller --onefile --windowed --name RSI --add-data "web;web" --add-data "config.json;." rsi.py
+pyinstaller --onefile --windowed --name RSI --icon icons\RSI.ico --add-data "web;web" --add-data "config.json;." rsi.py
 ```
 
 生成的 `dist\RSI.exe` 双击即开，没有命令行窗口。只监听本机地址。
