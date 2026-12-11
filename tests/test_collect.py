@@ -25,3 +25,18 @@ def test_export(tmp_path, monkeypatch):
     subprocess.run([sys.executable, str(HERE.parent / "rsi.py"), "--export", str(out)], check=True)
     html = out.read_text(encoding="utf-8")
     assert "/*__RSI_DATA__*/null" not in html and "VD 公测" in html
+
+
+def test_open_local_stays_inside_root(monkeypatch):
+    import importlib.util, subprocess as sp
+    spec = importlib.util.spec_from_file_location("rsimain", HERE.parent / "rsi.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    opened = []
+    monkeypatch.setattr(m.subprocess, "Popen", lambda args: opened.append(args))
+    monkeypatch.setattr(m.sys, "platform", "linux")
+    cfg = {"root": str(HERE / "fixture")}
+    assert m.open_local(cfg, "总控状态.json", "a")[0]          # 相对事项目录
+    assert m.open_local(cfg, "a/总控状态.json")[0]             # 相对数据根目录
+    assert not m.open_local(cfg, "../../etc")[0]              # 根目录之外：拒绝
+    assert not m.open_local(cfg, "不存在.md")[0]
+    assert len(opened) == 2

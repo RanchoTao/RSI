@@ -20,14 +20,30 @@ def _路径(root, rel):
     return Path(root).joinpath(*rel.replace("\\", "/").split("/"))
 
 
+def _清理(t):
+    return re.sub(r"\*\*(.+?)\*\*", r"\1", t).strip()
+
+
 def _未决条目(text):
-    """取出 '- [ ] ...' 开头的行，去掉 Markdown 加粗，返回标题列表。"""
-    out = []
+    """取出 '- [ ] ...' 开头的行，返回标题列表。"""
+    return [d["标题"] for d in _未决详情(text)]
+
+
+def _未决详情(text):
+    """'- [ ] 标题' 以及其下缩进的说明行，直到下一个顶层条目。"""
+    out, cur = [], None
     for line in text.splitlines():
-        m = re.match(r"^- \[ \]\s*(.*)$", line)
+        m = re.match(r"^- \[( |x)\]\s*(.*)$", line)
         if m:
-            t = re.sub(r"\*\*(.+?)\*\*", r"\1", m.group(1)).strip()
-            out.append(t)
+            cur = {"标题": _清理(m.group(2)), "说明": []} if m.group(1) == " " else None
+            if cur is not None:
+                out.append(cur)
+            continue
+        if line.startswith("#"):
+            cur = None
+            continue
+        if cur is not None and line.strip():
+            cur["说明"].append(_清理(line.strip().lstrip("-").strip()))
     return out
 
 
@@ -61,7 +77,10 @@ def collect(root, systems=(), now=None):
             "健康": s.get("健康", "未知"),
             "卡在": s.get("卡在"),
             "阶段": s.get("阶段", ""),
-            "下一步": s.get("下一步", [])[:3],
+            "下一步": s.get("下一步", []),
+            "链接": s.get("链接") or {},
+            "路径": it.get("路径"),
+            "已否定": s.get("已否定", []),
             "截止": due,
             "剩余天数": days_left,
             "待决策": s.get("待决策", []),
@@ -75,7 +94,15 @@ def collect(root, systems=(), now=None):
     items.sort(key=lambda x: (x["类别"] != "系统", 健康序.get(x["健康"], 3), x["名称"]))
 
     待 = ctrl / "待决策.md"
-    pending = _未决条目(待.read_text(encoding="utf-8")) if 待.exists() else []
+    pending_full = _未决详情(待.read_text(encoding="utf-8")) if 待.exists() else []
+    pending = [d["标题"] for d in pending_full]
+    todo = []
+    for i in items:
+        for n in i["下一步"]:
+            if n.get("谁做") == "本人":
+                todo.append({"id": i["id"], "名称": i["名称"], "做什么": n.get("做什么", ""),
+                             "完成标准": n.get("完成标准", ""), "截止": i["截止"], "剩余天数": i["剩余天数"]})
+    todo.sort(key=lambda t: (t["剩余天数"] is None, t["剩余天数"] if t["剩余天数"] is not None else 0))
     inbox = []
     box = ctrl / "收件箱"
     if box.exists():
@@ -91,11 +118,14 @@ def collect(root, systems=(), now=None):
         "事项": items,
         "缺状态文件": missing,
         "待决策": pending,
+        "待决策详情": pending_full,
+        "我的待办": todo,
         "收件箱": inbox,
         "合计": {
             "系统": sum(1 for i in items if i["类别"] == "系统"),
             "事项": sum(1 for i in items if i["类别"] == "事项"),
             "卡在本人": sum(1 for i in items if i["卡在"] == "本人"),
+            "我的待办": len(todo),
             "卡住": sum(1 for i in items if i["健康"] == "卡住"),
             "待决策": len(pending),
             "待批准对外动作": sum(len(i["待批准对外动作"]) for i in items),

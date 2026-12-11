@@ -7,7 +7,7 @@
   python rsi.py --export 面板.html   导出一份离线快照
 数据只在本机读取，不上传；仓库里只有代码。
 """
-import argparse, json, os, sys, threading, webbrowser
+import argparse, json, os, subprocess, sys, threading, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -33,7 +33,34 @@ def state(cfg):
 
 
 def page():
-    return (BUNDLE / "web" / "index.html").read_text(encoding="utf-8")
+    # 优先用可执行文件旁边（或上一级）的网页，改界面不用重新打包；找不到再用包内的
+    for d in (APPDIR, APPDIR.parent, BUNDLE):
+        f = d / "web" / "index.html"
+        if f.exists():
+            return f.read_text(encoding="utf-8")
+    raise FileNotFoundError("web/index.html")
+
+
+def open_local(cfg, rel, base=""):
+    """在资源管理器里打开数据根目录下的文件或文件夹；拒绝根目录之外的路径。
+    链接可能相对数据根目录，也可能相对事项自己的目录（base），两种都试。"""
+    root = Path(cfg["root"]).resolve()
+    norm = lambda x: (x or "").replace("\\", "/")
+    cands = [root / norm(base) / norm(rel), root / norm(rel)] if rel else [root / norm(base)]
+    target = None
+    for c in cands:
+        c = c.resolve()
+        if (c == root or root in c.parents) and c.exists():
+            target = c; break
+    if target is None:
+        return False, "路径不存在或不在数据目录内"
+    if sys.platform.startswith("win"):
+        os.startfile(str(target))  # noqa: S606 —— 只打开本机已存在的路径
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
+    return True, str(target)
 
 
 def main():
@@ -63,6 +90,21 @@ def main():
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            if self.path != "/api/open":
+                self.send_error(404); return
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                req = json.loads(self.rfile.read(n) or b"{}")
+                ok, msg = open_local(cfg, req.get("path", ""), req.get("base", ""))
+            except Exception as e:  # 打不开就把原因告诉页面
+                ok, msg = False, str(e)
+            body = json.dumps({"ok": ok, "msg": msg}, ensure_ascii=False).encode("utf-8")
+            self.send_response(200 if ok else 400)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
             self.end_headers()
             self.wfile.write(body)
 
